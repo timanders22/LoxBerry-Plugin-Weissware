@@ -1340,7 +1340,7 @@ if (!empty($ww_zustand['fehler'])) { ?>
  * laeuft_ab) hat deshalb Vorrang; die alte Marke wird nur noch genannt. */
 if ($ww_hc_an) { ?>
 <?php if ($ww_ang['homeconnect']) { ?>
-<p><?php if ($ww_ang_fehl['homeconnect']) { ?><span class="sm-aus"><?= ww_e(ww_t('EINST.ERNEUERUNG_SCHEITERT')) ?></span><?php } else { ?><span class="sm-an"><?= ww_e(ww_t('EINST.ANGEMELDET')) ?></span><?php } ?>
+<p><?php if ($ww_ang_fehl['homeconnect']) { ?><span class="sm-aus"><?= ww_e(ww_t('EINST.ERNEUERUNG_SCHEITERT')) ?></span><?php } else { ?><span class="sm-an"><?= ww_e(ww_t('EINST.ANGEMELDET')) ?></span><?php } ?>&#32;
 &middot; <?= ww_e(ww_t('EINST.HC_ERSETZT')) ?></p>
 <?php } ?>
 <?= ww_t('EINST.HC_SCHRITT2') ?>

@@ -304,7 +304,7 @@ waisen_beenden() {
 #                                Installation darf den Dienst nicht fuer
 #                                immer stilllegen)
 #   keine lesbare Uhr            -> die Pruefung faellt GESCHLOSSEN aus
-#                                (CLAUDE.md 4; Fall C8)
+#                                (Hausregeln 4; Fall C8)
 #   WW_START_TROTZ_MARKE=1       -> Ausnahme fuer postinstall.sh (Fall C12)
 marke_sperrt() {
     [ -f "$MARKE" ] || return 1

@@ -412,7 +412,7 @@ function ww_pruefungen($offen = false)
     /* Laeuft gerade eine Aktualisierung? Solange die Marke liegt, weist
      * bin/dienst.sh jeden Start ab - auch den ueber die Knoepfe im Reiter
      * Einstellungen. Ohne diese Zeile gaebe es die Regel, aber nichts, was
-     * sie sichtbar macht (CLAUDE.md 6). Drei Ausgaenge, drei Saetze; die
+     * sie sichtbar macht (Hausregeln 6). Drei Ausgaenge, drei Saetze; die
      * liegengebliebene Marke ist ein Kreuz, die laufende Aktualisierung nur
      * ein Hinweis. */
     list($mk_liegt, $mk_gueltig, $mk_alter) = ww_upgrade_marke();
