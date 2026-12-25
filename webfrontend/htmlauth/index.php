@@ -15,6 +15,9 @@
  * Kompatibel mit PHP 7.4 und PHP 8.x (LoxBerry 3.x/4.x).
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen(array('auto_nr' => 1, 'tts_ziel_art' => 1, 'tts_ziel_ein' => 1, 'tts_ziel_laut' => 1, 'tts_ziel_loeschen' => 1,
+    'tts_ziel_sprache' => 1, 'tts_ziel_wo' => 1));
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 
 /* Bibliothek einbinden. Sie liegt unter webfrontend/html/, weil der
@@ -60,7 +63,7 @@ if ($ww_p['home'] !== '' && is_file($ww_p['home'] . '/libs/phplib/loxberry_syste
  * hausstandard_pruefen.py unsichtbar, weil im Quelltext weder die eine noch
  * die andere gesuchte Schreibweise steht. Die Spalte stand deshalb auf "Liste
  * 0". Verglichen wird jetzt mit in_array(..., true), also streng. */
-$ww_reiter_ids = array('tab-settings', 'tab-mqtt', 'tab-loxone', 'tab-test', 'tab-log');
+$ww_reiter_ids = array('tab-settings', 'tab-schaubild', 'tab-mqtt', 'tab-loxone', 'tab-test', 'tab-log');
 $ww_tab = 'tab-settings';
 if (isset($_POST['activetab']) && in_array((string) $_POST['activetab'], $ww_reiter_ids, true)) {
     $ww_tab = (string) $_POST['activetab'];
@@ -84,6 +87,11 @@ $ww_testausgabe = '';
  * array('formular' => Name, 'werte' => Feld => Wert, 'falsch' => Felder) */
 $ww_eingaben = array();
 $ww_post = (isset($_SERVER['REQUEST_METHOD']) ? $_SERVER['REQUEST_METHOD'] : '') === 'POST';
+
+/* ---------------- Schaubild (schaubild.php, schaubild_linie.php): Auffrischen, vor der Einmalmeldung ---------------- */
+$ww_sb = require __DIR__ . '/schaubild_linie.php';
+$ww_sb_felder = ww_fmt() . '<input data-role="none" type="hidden" name="activetab" value="tab-schaubild">';
+if (!$ww_post) { schaubild_abruf($ww_sb, $ww_sb_felder); }
 
 /* ---------------- Einmalmeldung (PRG, Bauliste O1) ----------------
  * Nur beim GET gelesen und dabei geloescht (ww_einmal_lesen()). Der Reiter
@@ -209,6 +217,13 @@ if ($ww_wache !== '') {
  * Reiterwahl, ALLE Handler samt Downloads, die Umleitung (PRG), dann erst
  * lbheader(), dann HTML.
  * ================================================================== */
+/* ---------------- Schaubild ---------------- */
+if ($ww_post && isset($_POST['action']) && $_POST['action'] === 'schaubild') {
+    list($ww_sb_ok, $ww_sb_satz) = schaubild_absenden($ww_sb, $_POST);
+    if ($ww_sb_ok) { $ww_meldungen[] = ww_e($ww_sb_satz); } else { $ww_misslungen[] = ww_e($ww_sb_satz); }
+    $ww_tab = 'tab-schaubild';
+}
+
 /* ---------------- Vorlage herunterladen ---------------- */
 if ($ww_post && isset($_POST['vorlage'])) {
     /* Bis 0.9.6 gab es genau einen Knopf mit fest verdrahteter 1 - bei zwei
@@ -698,7 +713,7 @@ if ($ww_post && isset($_POST['trockenlauf'])) {
 }
 /* Mitschnitt: eine Frist, kein Schalter - er laeuft von selbst ab. */
 if ($ww_post && isset($_POST['mitschnitt'])) {
-    $ww_sek = preg_match('/^[0-9]{1,4}$/', (string) ww_post_text('mitschnitt'))
+    $ww_sek = preg_match('/^[0-9]{1,4}\z/', (string) ww_post_text('mitschnitt'))
         ? (int) ww_post_text('mitschnitt') : 0;
     $ww_erg = ww_mitschnitt_schalten($ww_sek);
     if ($ww_erg < 0) {
@@ -906,7 +921,14 @@ if ($ww_rahmen) {
 .sm-pre { background: #f4f4f4; border: 1px solid #ccc; padding: 10px; font-size: 0.85em;
     overflow: auto; margin: 8px 0; white-space: pre-wrap; }
 .sm-knopfreihe { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 4px; align-items: stretch; }
-.sm-knopfreihe form { margin: 0; display: flex; }
+.sm-knopfreihe form { margin: 0; display: flex; flex-wrap: wrap; gap: 10px; max-width: 100%; }
+.sm-knopfreihe form > label, .sm-knopfreihe form > input { align-self: center; }
+@media (max-width: 640px) {
+    .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn { min-width: 0; max-width: 100%; box-sizing: border-box; white-space: normal; flex-shrink: 1; }
+    .sm-wrap select[data-role], .sm-wrap textarea[data-role], .sm-wrap input[data-role] { max-width: 100%; box-sizing: border-box; }
+    .sm-wrap label { white-space: normal; }
+    .sm-wrap code, .sm-wrap .sm-mono { overflow-wrap: anywhere; }
+}
 .sm-wrap .sm-knopfreihe .sm-btn, .sm-wrap a.sm-btn, .sm-wrap button.sm-btn {
     flex: 0 0 auto; min-width: 250px; text-align: center; display: inline-flex;
     align-items: center; justify-content: center; line-height: 1.25;
@@ -1117,6 +1139,7 @@ if (!empty($ww_zustand['fehler'])) { ?>
 ?>
 <div class="sm-tabs">
 	<a class="sm-tab<?= $ww_tab === 'tab-settings' ? ' sm-active' : '' ?>" data-ziel="tab-settings" href="index.php?form=settings"><?= ww_e(ww_t('REITER.EINSTELLUNGEN')) ?></a>
+	<a class="sm-tab<?= $ww_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" data-ziel="tab-schaubild" href="index.php?form=schaubild"><?= ww_e(ww_t('SCHAUBILD.REITER')) ?></a>
 	<a class="sm-tab<?= $ww_tab === 'tab-mqtt' ? ' sm-active' : '' ?>" data-ziel="tab-mqtt" href="index.php?form=mqtt">MQTT</a>
 	<a class="sm-tab<?= $ww_tab === 'tab-loxone' ? ' sm-active' : '' ?>" data-ziel="tab-loxone" href="index.php?form=loxone"><?= ww_e(ww_t('REITER.LOXONE')) ?></a>
 	<a class="sm-tab<?= $ww_tab === 'tab-test' ? ' sm-active' : '' ?>" data-ziel="tab-test" href="index.php?form=test"><?= ww_e(ww_t('REITER.TEST')) ?></a>
@@ -1550,6 +1573,12 @@ if ($ww_sich_namen) { ?>
     <button data-role="none" class="sm-btn sm-b-aktion" type="submit" name="ww_zurueck" value="1"><?= ww_t('EINST.K_ZURUECK') ?></button>
   </form>
 </div>
+</div>
+
+<!-- ================= Reiter: Schaubild ================= -->
+<div class="sm-seite<?= $ww_tab === 'tab-schaubild' ? ' sm-active' : '' ?>" id="tab-schaubild">
+<h2><?= ww_e(ww_t('SCHAUBILD.REITER')) ?></h2>
+<?= schaubild_reiter_html($ww_sb, $ww_sb_felder) ?>
 </div>
 
 <!-- ================= Reiter: MQTT ================= -->
@@ -2234,6 +2263,7 @@ if (class_exists('LBWeb', false) && method_exists('LBWeb', 'loglist_html')) {
 	zeige(<?= json_encode($ww_tab) ?>);
 })();
 </script>
+<script src="beschriftung.js?v=<?= (int) @filemtime(__DIR__ . '/beschriftung.js') ?>" defer></script>
 <?php
 if ($ww_rahmen) {
     LBWeb::lbfooter();

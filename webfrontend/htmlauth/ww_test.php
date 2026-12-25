@@ -243,6 +243,9 @@ function ww_pruefungen($offen = false)
                                 ww_e(implode(', ', ww_lebenszeichen_themen()))));
     }
 
+    list($sb_ok, $sb_satz) = schaubild_pruefzeile(require __DIR__ . '/schaubild_linie.php');
+    $zeilen[] = ww_pruefzeile($sb_ok ? 1 : 0, ww_t('SCHAUBILD.PRUEFUNG'), ww_e($sb_satz));
+
     /* Reiterleiste, Bereiche und Positivliste fuehren dieselben Namen.
      * Fehlt einer in der Positivliste, ist der Reiter sichtbar und anklickbar
      * - aber nach jedem Absenden springt die Seite zurueck auf Einstellungen.

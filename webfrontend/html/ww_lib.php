@@ -35,6 +35,7 @@ require_once __DIR__ . '/meldung.php';     // Statusmeldungen an SignalBot (seit
  * sichern" und "Einstellungen zurueckspielen" verhalten sich in allen Plugins des Hauses gleich. Liegt neben
  * dieser Datei und schuetzt sich selbst gegen doppeltes Laden. */
 require_once __DIR__ . '/sicherung.php';
+require_once __DIR__ . '/schaubild.php';
 require_once __DIR__ . '/haus_bereiche.php';     // gemeinsame Bereiche unter haus/ (seit 0.9.62, Regeln/07)
 require_once __DIR__ . '/uhrabgleich.php';   // gemeinsames Uhrmodul (Frage 95), Abschrift von Werkzeuge/gemeinsam/uhrabgleich.php
 
@@ -208,6 +209,7 @@ function ww_vorgaben()
         'ansage_stoerung'  => 1,
         'ansage_fernstart' => 1,
         'meldung'          => meld_vorgaben(ww_meld_anlaesse(), ww_meld_haken_vorgabe()),   // 0.9.62: Meldungen an SignalBot, ab Werk aus
+        'schaubild'        => schaubild_vorgaben(),
         // Ruhezeit. Bis 0.9.6 gab es keine: der Kommentar begruendete den
         // Vorgabewert ausdruecklich mit "womoeglich nachts", und genau dagegen
         // half nichts, sobald jemand die Ansage einschaltete.
@@ -2599,9 +2601,8 @@ function ww_ansage_senden($jetzt = null)
 function ww_tts($cfg = null)
 {
     if (!is_array($cfg)) { $cfg = ww_config(); }
-    list($t) = ansage_vervollstaendigen(isset($cfg['tts']) && is_array($cfg['tts']) ? $cfg['tts'] : array(),
-                                        'musicserver');
-    return $t;
+    list($t) = ansage_unbekannte_verwerfen(isset($cfg['tts']) && is_array($cfg['tts']) ? $cfg['tts'] : array());
+    return ansage_block_oder_aus($t + array('mode' => 'musicserver'), ww_ansage_modi());
 }
 
 /** Der Webport dieses LoxBerry: lbwebserverport() des SDK, sonst die general.json (Webserver, WEBSERVER
@@ -2643,6 +2644,9 @@ function ww_ansage_k($ua = 'LoxBerry Weissware')
  */
 function ww_ansage_pruefzeile($offen)
 {
+    $cfg = ww_config();
+    $lage = ansage_block_pruefen(isset($cfg['tts']) && is_array($cfg['tts']) ? $cfg['tts'] : array(), ww_ansage_modi());
+    if ($lage['block'] === null) { return array(0, ww_e(ansage_block_zeile($lage, ww_ansage_k()))); }
     list($st, $html) = ansage_pruefzeile(ww_ansage_pruefblock(), (bool) $offen, ww_ansage_k());
     return array($st === -2 ? -1 : $st, $html);
 }
@@ -2684,12 +2688,6 @@ function ww_say_ergebnis($text)
     return $r;
 }
 
-function ww_say($text)
-{
-    $r = ww_say_ergebnis($text);
-    return $r['stand'] === 1;
-}
-
 /**
  * Minutenpruefung (Cron): sprechen, wenn ein Geraet auf "fertig" wechselt.
  *
@@ -2699,28 +2697,6 @@ function ww_say($text)
  * Ansage aus: wer nachts hochfaehrt, soll nicht verkuenden, dass die
  * Waschmaschine von gestern fertig ist.
  */
-/**
- * Ist gerade Ruhezeit?
- *
- * Gleiche Zeiten heissen: keine Ruhezeit. Ueber Mitternacht hinweg wird
- * richtig gerechnet (22:00 bis 07:00 ist ein Fenster, keine leere Menge).
- */
-function ww_ansage_ruhe($cfg = null, $jetzt = null)
-{
-    $cfg = is_array($cfg) ? $cfg : ww_config();
-    $lies = function ($w) {
-        return preg_match('/^([0-9]{1,2}):([0-9]{2})$/', trim((string) $w), $m)
-            ? ((int) $m[1]) * 60 + (int) $m[2] : -1;
-    };
-    $von = $lies($cfg['ansage_ruhe_von']);
-    $bis = $lies($cfg['ansage_ruhe_bis']);
-    if ($von < 0 || $bis < 0 || $von === $bis) {
-        return false;
-    }
-    $jetzt = $jetzt === null ? ((int) date('G')) * 60 + (int) date('i') : (int) $jetzt;
-    return ($von < $bis) ? ($jetzt >= $von && $jetzt < $bis)
-                         : ($jetzt >= $von || $jetzt < $bis);
-}
 
 /** Ansagetext zu einem Ereignis. */
 function ww_ansage_text_zu($ereignis, $name)
@@ -2845,6 +2821,7 @@ function ww_wert_pruefen($schluessel, $w)
     if ($schluessel === 'meldung') {     // 0.9.62: Block der Meldungen an SignalBot (gemeinsames Modul meldung.php)
         return !meld_block_pruefen($w, ww_meld_anlaesse());
     }
+    if ($schluessel === 'schaubild') { return schaubild_block_ok($w); }
     switch ($schluessel) {
         case 'takt_betrieb':
             return preg_match('/^[0-9]+$/', (string) $w) === 1
@@ -2909,7 +2886,7 @@ function ww_wert_pruefen($schluessel, $w)
 function ww_sicherung_spaete_schluessel()
 {
     return array('mqtt_topic_alt', 'befehle_mqtt_ein', 'endpunkt_ein', 'auto_geraete', 'auto_quelle', 'auto_von',
-                 'auto_frist', 'auto_stunden', 'auto_soc', 'auto_frist_start', 'ansage_regeln');
+                 'auto_frist', 'auto_stunden', 'auto_soc', 'auto_frist_start', 'ansage_regeln', 'schaubild');
 }
 
 /**
@@ -3011,6 +2988,7 @@ function ww_sicherung_beschreibung()
                 return ansage_regeln_wert($w, $g);
             }),
         'meldung' => meld_sicherung_knoten(ww_meld_anlaesse(), ww_meld_k()),     // 0.9.62
+        'schaubild' => schaubild_sicherung_knoten(array('t' => 'ww_t')),
         'zugang' => sicherung_block(array('hc_client_id', 'hc_client_secret', 'miele_client_id',
                                           'miele_client_secret', 'st_token')),
     );

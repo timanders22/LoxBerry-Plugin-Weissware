@@ -10,12 +10,22 @@ Miele-Geschirrspüler danach genauso aus wie eine Bosch-Waschmaschine.
 | **Miele** | Miele@home (3rd Party API) | OAuth2 Authorization Code, Code von Hand |
 | **SmartThings** | Samsung | Personal Access Token — **siehe Vorbehalt** |
 
-> **Fassung 0.9.64 — ungeprüft.** Das Plugin wurde ohne Entwicklerkonten und
+> **Fassung 0.9.65 — ungeprüft.** Das Plugin wurde ohne Entwicklerkonten und
 > ohne Geräte gebaut. Endpunkte und Datenformen stammen aus den
 > Entwicklerdokumentationen, nicht aus einer Messung. Geprüft ist alles übrige:
 > Oberfläche, Endpunkt, Absicherung, Warteschlange, Sprachdateien und die
 > Zuordnung selbst — letztere gegen nachgebaute Antworten in der dokumentierten
 > Form. Schreibende Befehle sind ab Werk gesperrt.
+
+## Neu in 0.9.65
+
+- **Neuer Reiter „Schaubild“:** Er zeigt je Gerät eine Karte mit Zustand, Fortschritt und Restzeit, dazu die Läufe der letzten sieben Tage. Liest das Plugin für die Startlogik den Strompreis, steht dort auch der Preis der nächsten Stunden mit dem günstigsten Startfenster für die gewählte Programmdauer; der Dienst legt die Preisvorschau dafür in `zustand.json` ab. Starten, Anhalten und Abbrechen gehen dort ebenfalls; Schalten ist ab Werk aus, „Schreibende Befehle zulassen“ und die Fernstart-Freigabe am Gerät gelten weiter. Der Probelauf nennt Thema, Wert und Adresse für Loxone, darunter stehen die letzten 20 Befehle.
+- **Berichtigt – ungültige Angaben zur Sprachausgabe:** Steht in der Konfigurationsdatei ein ungültiger Wert (etwa der Port 0 nach einer Bearbeitung von Hand), gilt die Ansage als ausgeschaltet. Bisher arbeitete das Plugin mit dem ungültigen Wert weiter. Der Reiter *Test* nennt den Grund.
+- **Berichtigt – Entfernen eines anderen Plugins:** LoxBerry ruft beim Entfernen eines Plugins auch die Entfernungsskripte der Plugins auf, deren Name gleich beginnt. Dieses Plugin prüft jetzt, ob es selbst gemeint ist, und tut sonst nichts.
+- Das Entfernungsskript erkennt das LoxBerry-Verzeichnis nur noch an, wenn darin `config/system/general.json` liegt.
+- Beschriftungen sind mit ihrem Eingabefeld verbunden: Ein Klick auf den Text setzt den Cursor in das Feld, und ein Vorleseprogramm nennt es.
+- Kommt ein Eingabewert als Liste statt als Text, antwortet das Plugin mit „400“ und einer Erklärung statt mit einer PHP-Meldung.
+- Reiter *Test*: Ist ein Eintrag der Sprachausgabe ungültig, nennt die Prüfzeile ihn samt Grund. Bisher stand dort nur, dass die Ansage aus ist.
 
 ## Neu in 0.9.64
 
@@ -1151,7 +1161,7 @@ Token ohne Ansage (nur bei geöffnetem Reiter).
     bin/weissware.py          Abrufdienst (Python, eigene venv)
     bin/dienst.sh             Start, Stopp, Wächter
     cron/cron.01min           minütlicher Wächter
-    webfrontend/htmlauth/     Bedienoberfläche (fünf Reiter)
+    webfrontend/htmlauth/     Bedienoberfläche (sechs Reiter)
     webfrontend/html/         Endpunkt für den Miniserver + gemeinsame Bibliothek
 
 Drei Aufgaben, drei Dateien. Weder Oberfläche noch Endpunkt sprechen je selbst

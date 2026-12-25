@@ -51,8 +51,11 @@
  *   Jeder Parameter muss ein einzelner Wert sein (C15, sonst 400 PARAMETER).
  */
 
+require_once __DIR__ . '/eingaben.php';
+eingaben_pruefen();
 error_reporting(E_ALL & ~E_DEPRECATED & ~E_NOTICE);
 require_once __DIR__ . '/ww_lib.php';
+schaubild_band_http('aktion', array('geraet', 'programm'), array('status', 'verbrauch', 'dienst'));
 header('Content-Type: text/plain; charset=utf-8');
 
 /* ww_config(false): der unangemeldete Endpunkt darf NICHTS anlegen.
@@ -86,7 +89,7 @@ if ($ww_soll === '') {
     echo "Die Plugin-Oberflaeche wurde noch nie geoeffnet - es gibt noch kein Token.\n";
     exit;
 }
-if (!hash_equals($ww_soll, $ww_ist)) {
+if (!schaubild_band_frei(hash_equals($ww_soll, $ww_ist))) {
     http_response_code(403);
     echo "FEHLER;OK=0;GRUND=TOKEN\n";
     exit;

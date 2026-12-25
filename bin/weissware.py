@@ -3479,8 +3479,8 @@ def auto_lauf(sitzung, cfg: dict, z: dict, marken: dict, geraete: dict) -> bool:
 
 
 def haus_zustand_g44(jetzt: float) -> dict:
-    """Fuer zustand.json (Reiter Test, Healthcheck): Lage des HausLesers und je Quelle frisch/Alter/Anbieter - nie
-    Preise oder Speicherwerte."""
+    """Fuer zustand.json (Reiter Test, Healthcheck, Schaubild): Lage des HausLesers und je Quelle frisch/Alter/
+    Anbieter, bei strompreis dazu die Vorschau - nie Speicherwerte."""
     leser = _G44.get("leser")
     if leser is None:
         return {"horcher": [], "horcher_verbunden": 0, "horcher_fehler": "", "haus": {}, "auto": {}}
@@ -3491,6 +3491,9 @@ def haus_zustand_g44(jetzt: float) -> dict:
         an = ((e or {}).get("werte") or {}).get("haus/%s/anbieter" % q)
         haus[q] = {"frisch": 1 if haus_frisch(stand, q, jetzt) else 0, "seit": seit,
                    "alter": int(jetzt) - seit if seit else -1, "anbieter": anbieter_anzeige(an)}
+        if q == "strompreis":
+            w = (e or {}).get("werte") or {}
+            haus[q]["preise"] = [str(w.get("haus/strompreis/" + x) or "")[:2000] for x in ("ab", "raster", "vorschau")]
     return {"horcher": soll, "horcher_verbunden": 1 if verb else 0, "horcher_fehler": fehler, "haus": haus,
             "auto": {nr: {"wartet": w, "grund": gr} for nr, (w, gr) in (_G44.get("auto") or {}).items()}}
 

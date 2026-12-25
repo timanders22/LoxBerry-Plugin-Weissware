@@ -63,6 +63,12 @@ case "$3" in
         fi ;;
 esac
 
+# plugininstall.pl ruft beim Entfernen jedes data/system/uninstall/<name>* auf; $2 ist der Name des entfernten Plugins.
+if [ -n "$2" ] && [ "$2" != "weissware" ]; then
+    echo "<INFO> Deinstallation von '$2' - dieses Skript gehoert zu 'weissware' und tut nichts."
+    exit 0
+fi
+
 ARGV3=$3
 ARGV5=$5
 PFOLDER="${ARGV3:-weissware}"
@@ -100,10 +106,10 @@ ww_wurzel_suchen() {
 # gemessen am 19.09.2026 (Pruefung-Weissware-0.9.29, messe_h2.sh, Fall U1)
 # entfernte das Skript mit LBHOMEDIR auf einem Ordner ohne LoxBerry-Aufbau
 # dort Marke und soll_laufen und endete mit 0.
-if [ -z "$BASE" ] || [ ! -d "$BASE/config/plugins" ]; then
+if [ -z "$BASE" ] || [ ! -d "$BASE/config/plugins" ] || [ ! -f "$BASE/config/system/general.json" ]; then
     BASE=$(ww_wurzel_suchen)
 fi
-if [ -z "$BASE" ] || [ ! -d "$BASE" ]; then
+if [ -z "$BASE" ] || [ ! -f "$BASE/config/system/general.json" ]; then
     echo "<WARNING> Es wurde kein LoxBerry-Wurzelverzeichnis gefunden - nichts beendet, nichts entfernt."
     echo "<WARNING> Liegen bleiben koennen config/plugins/$PFOLDER.backup.* mit den Zugangsdaten der Herstellerclouds."
     exit 1
