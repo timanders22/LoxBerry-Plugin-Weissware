@@ -3611,6 +3611,7 @@ def _dienst_lauf(einmal: bool = False) -> int:
             z = zugang()
             marken = token_lesen()
             ok = 0
+            konto_leer = 0
             fehler = ""
             geraete: dict = {}
             ausfaelle: dict = {}
@@ -3648,6 +3649,7 @@ def _dienst_lauf(einmal: bool = False) -> int:
                 ok = 1 if liste else 0
                 if not liste and not ausfaelle:
                     fehler = "Die eingeschalteten Anbieter fuehren kein Geraet."
+                    konto_leer = 1
                 elif ausfaelle and not liste:
                     fehler = "; ".join(f"{a}: {t}" for a, t in ausfaelle.items())
                 fehler_folge = 0 if ok else fehler_folge + 1
@@ -3706,6 +3708,8 @@ def _dienst_lauf(einmal: bool = False) -> int:
             # --einmal gibt es keine Pause, dort ist der Wert 0.
             zustand_schreiben(haus_bereiche=list(_haus_bereiche().HB_BEREICHE),   # 0.9.62
                               ok=ok, fehler=fehler, fehler_folge=fehler_folge,
+                              konto_leer=konto_leer,
+                              **({"konto_leer_ts": int(time.time())} if konto_leer else {}),
                               pid=os.getpid(), anzahl_geraete=len(stand["geraete"]),
                               ausfaelle=ausfaelle,
                               pause_bis=(int(time.time()) + rest
