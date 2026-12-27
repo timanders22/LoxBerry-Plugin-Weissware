@@ -569,6 +569,11 @@ def token_eintragen(anbieter: str, marke) -> bool:
 # Das MQTT-Gateway ist seit LoxBerry 3 Bestandteil des Systems, kein Plugin.
 # Mqtt.Brokerhost ist ab Werk gesetzt - massgeblich ist Gatewayautostart.
 # ---------------------------------------------------------------------------
+def ww_autostart(w):
+    return w is None or str(w).strip().lower() in ("", "1", "true", "yes", "on", "enabled", "enable", "check",
+                                                   "checked", "select", "selected")
+
+
 def mqtt_zustand() -> dict:
     gen = json_lesen(LBHOME / "config" / "system" / "general.json")
     m = gen.get("Mqtt") or gen.get("mqtt") or {}
@@ -579,7 +584,7 @@ def mqtt_zustand() -> dict:
         udp = 0
     return {
         "gefunden": bool(m),
-        "autostart": 1 if str(autostart) in ("1", "true", "True") else 0,
+        "autostart": 1 if m and ww_autostart(autostart) else 0,
         "udpport": udp,
         "broker": str(m.get("Brokerhost", m.get("brokerhost", ""))),
         "brokerport": str(m.get("Brokerport", m.get("brokerport", ""))),

@@ -165,6 +165,8 @@ PLOG="$LBHOMEDIR/log/plugins/$PNAME"
 PCONFIG="$LBHOMEDIR/config/plugins/$PNAME"
 PID="$PDATA/dienst.pid"
 SOLL="$PDATA/soll_laufen"
+# Merker des gescheiterten Starts (Unixzeit) fuer Healthcheck und Reiter Test.
+GESCHEITERT="$PDATA/start_gescheitert"
 # Die Marke "Aktualisierung laeuft". Sie liegt NEBEN dem Datenordner, weil
 # purge_installation data/plugins/<ordner>/ zwischen preupgrade.sh und
 # postinstall.sh restlos abraeumt (Regeln/06) - im Ordner waere sie genau
@@ -322,8 +324,14 @@ marke_sperrt() {
     [ "$ALTER" -le 3600 ]
 }
 
+start_gescheitert() {
+    mkdir -p "$PDATA" 2>/dev/null
+    { date +%s > "$GESCHEITERT"; } 2>/dev/null
+}
+
 starten() {
     if laeuft; then
+        rm -f "$GESCHEITERT" "$PDATA.upgrade_anfang/merker/"*
         echo "laeuft bereits (PID $(cat "$PID"))"
         return 0
     fi
@@ -333,7 +341,7 @@ starten() {
     # spaeter doch (Fall C3). Rueckgabewert 0: eine laufende Aktualisierung
     # ist kein Fehlschlag.
     if marke_sperrt; then
-        echo "Eine Aktualisierung dieses Plugins laeuft - der Dienst wird danach gestartet, falls er vorher lief."
+        echo "Eine Aktualisierung dieses Plugins laeuft - jetzt wird nichts gestartet. Lief der Dienst vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
         return 0
     fi
     # Angelegt wird nur da, wo wirklich etwas geschrieben wird - also beim
@@ -367,12 +375,14 @@ starten() {
         fi
         WW_SPERRE=1
         if laeuft; then
+            rm -f "$GESCHEITERT" "$PDATA.upgrade_anfang/merker/"*
             exec 9>&-
             echo "laeuft bereits (PID $(cat "$PID"))"
             return 0
         fi
     fi
     if [ ! -x "$PY" ]; then
+        start_gescheitert
         [ "$WW_SPERRE" = 1 ] && exec 9>&-
         echo "FEHLER: virtuelle Python-Umgebung fehlt ($PY). Plugin neu installieren."
         return 1
@@ -383,6 +393,7 @@ starten() {
         return 1
     fi
     touch "$SOLL"
+    rm -f "$GESCHEITERT" "$PDATA.upgrade_anfang/merker/"*
     # Die Ausgabe des Dienstes geht in die Startdatei, NICHT in das Protokoll:
     # dort schreibt allein der Handler des Programms. Beim Start gekappt, damit
     # sie nur die Ausgabe EINES Laufes sammelt und nicht unbegrenzt waechst.
@@ -395,6 +406,7 @@ starten() {
         echo "gestartet (PID $(cat "$PID"))"
         return 0
     fi
+    start_gescheitert
     [ "$WW_SPERRE" = 1 ] && exec 9>&-
     echo "FEHLER: Start fehlgeschlagen - siehe $STARTLOG und $LOGDATEI"
     rm -f "$PID"
@@ -402,7 +414,8 @@ starten() {
 }
 
 anhalten() {
-    rm -f "$SOLL"
+    rm -f "$SOLL" "$GESCHEITERT"
+    [ -n "${UPGD_LAEUFT:-}" ] || rm -f "$PDATA.upgrade_anfang/merker/"* "$PDATA.upgrade_daten/daten/soll_laufen" "$PCONFIG.backup.lief"
     ETWAS=0
     if laeuft; then
         P=$(cat "$PID")
@@ -436,7 +449,12 @@ anhalten() {
 case "$1" in
     start)   starten ;;
     stop)    anhalten ;;
-    restart) anhalten; sleep 1; starten ;;
+    restart)
+        if marke_sperrt; then
+            echo "Eine Aktualisierung dieses Plugins laeuft - der Dienst wurde nicht angefasst. Lief er vorher und wurde er seitdem nicht angehalten, startet ihn die Installation am Ende selbst; sonst danach erneut starten."
+            exit 0
+        fi
+        anhalten; sleep 1; starten ;;
     status)
         if laeuft; then
             echo "laeuft $(cat "$PID")"

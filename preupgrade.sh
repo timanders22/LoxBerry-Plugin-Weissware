@@ -28,6 +28,8 @@
 # [upgrade_daten] upgrade_daten.sh (neben diesem Skript) den ganzen Datenordner.
 UPGD_ORDNER="$3"; UPGD_WURZEL="$5"
 [ -f "$(dirname "$0")/upgrade_daten.sh" ] || { echo "<FAIL> Der Baustein upgrade_daten.sh fehlt neben $(basename "$0") - das Paket ist unvollstaendig, nichts angefasst."; exit 2; }
+# [upgrade_daten] Einstellungen und Dienstmerker festhalten; nach einem abgebrochenen Update zuerst dessen Stand herstellen.
+. "$(dirname "$0")/upgrade_daten.sh" && upgrade_daten_anfang "$UPGD_ORDNER" "$UPGD_WURZEL" "$(dirname "$0")"
 
 ARGV3=$3
 ARGV5=$5
@@ -118,7 +120,9 @@ DIENST="$BASE/bin/plugins/$PFOLDER/dienst.sh"
 # jedem Update einen angehaltenen Dienst. Gemessen 11.09.2026 ueber den
 # Bestand; derselbe Fehler steckte in vier Linien.
 if [ -x "$DIENST" ]; then
+    GESCHEITERT=$(cat "$PDATA/start_gescheitert" 2>/dev/null)
     "$DIENST" stop >/dev/null 2>&1 || true
+    [ -z "$GESCHEITERT" ] || echo "$GESCHEITERT" > "$PDATA/start_gescheitert"
     if [ -f "$SICHER/$PFOLDER.backup.lief" ]; then
         echo "<INFO> Laufender Dienst angehalten."
     else
@@ -283,9 +287,12 @@ for f in weissware.json zugang.json; do
         weissware.json) SCHLUESSEL="aktionstoken" ;;
         *)              SCHLUESSEL="hc_client_secret miele_client_secret st_token" ;;
     esac
-    if ww_hat_wert "$SICHER/$PFOLDER.backup.$f" $SCHLUESSEL && ! ww_hat_wert "$CFGDIR/$f" $SCHLUESSEL; then
+    # Home Connect kommt ohne Client Secret aus (postinstall.sh, BKS).
+    [ "$f" = zugang.json ] && ALLE="$SCHLUESSEL hc_client_id miele_client_id" || ALLE=$SCHLUESSEL
+    if { ww_hat_wert "$SICHER/$PFOLDER.backup.$f" $SCHLUESSEL && ! ww_hat_wert "$CFGDIR/$f" $SCHLUESSEL; } \
+       || { ww_hat_wert "$SICHER/$PFOLDER.backup.$f" $ALLE && ! ww_hat_wert "$CFGDIR/$f" $ALLE; }; then
         echo "<INFO> $f traegt nicht mehr, was die vorhandene Sicherung fuehrt -"
-        echo "<INFO> die Sicherung bleibt unveraendert ($SCHLUESSEL)."
+        echo "<INFO> die Sicherung bleibt unveraendert ($ALLE)."
         continue
     fi
     if ! ww_sichern "$CFGDIR/$f" "$SICHER/$PFOLDER.backup.$f"; then
@@ -348,8 +355,8 @@ for f in token.json geraetenummern.json laeufe.json; do
     fi
     if ! ww_sichern "$PDATA/$f" "$BK"; then
         WW_GESCHEITERT="$WW_GESCHEITERT $f"
-        echo "<WARNING> $f liess sich nicht sichern (Platz auf der Karte? Schreibrecht?) - es geht beim"
-        echo "<WARNING> Upgrade verloren. Abhilfe: Platz schaffen und das Upgrade wiederholen."
+        echo "<WARNING> $f liess sich nicht sichern (Platz auf der Karte? Schreibrecht?)."
+        echo "<WARNING> Abhilfe: Platz schaffen und das Upgrade wiederholen."
     fi
 done
 
@@ -397,8 +404,7 @@ if [ -n "$WW_DLISTE" ]; then
         if [ -f "$DSICHERUNG" ]; then
             echo "<WARNING> Die Laufzeitdaten liessen sich nicht neu sichern; die vorhandene Sicherung bleibt: $DSICHERUNG"
         else
-            echo "<WARNING> Die Laufzeitdaten (Stand, Merker, Startlogik) liessen sich nicht sichern;"
-            echo "<WARNING> sie gehen bei diesem Update verloren."
+            echo "<WARNING> Die Laufzeitdaten (Stand, Merker, Startlogik) liessen sich nicht sichern."
         fi
     fi
 elif [ -f "$DSICHERUNG" ] && [ "$WW_VORHER_MARKE" = "1" ]; then

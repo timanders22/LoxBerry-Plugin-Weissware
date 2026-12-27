@@ -10,12 +10,28 @@ Miele-Geschirrspüler danach genauso aus wie eine Bosch-Waschmaschine.
 | **Miele** | Miele@home (3rd Party API) | OAuth2 Authorization Code, Code von Hand |
 | **SmartThings** | Samsung | Personal Access Token — **siehe Vorbehalt** |
 
-> **Fassung 0.9.66 — ungeprüft.** Das Plugin wurde ohne Entwicklerkonten und
+> **Fassung 0.9.67 — ungeprüft.** Das Plugin wurde ohne Entwicklerkonten und
 > ohne Geräte gebaut. Endpunkte und Datenformen stammen aus den
 > Entwicklerdokumentationen, nicht aus einer Messung. Geprüft ist alles übrige:
 > Oberfläche, Endpunkt, Absicherung, Warteschlange, Sprachdateien und die
 > Zuordnung selbst — letztere gegen nachgebaute Antworten in der dokumentierten
 > Form. Schreibende Befehle sind ab Werk gesperrt.
+
+## Neu in 0.9.67
+
+- **Healthcheck in allen Plugins gleich:** Der Healthcheck läuft jetzt über ein gemeinsames Modul. Die Meldungen gibt es in Deutsch und Englisch, ein Fehler nennt den Namen des Plugins, und bricht die Selbstprüfung ab, steht das da statt eines Fragezeichens. Fehlende Haken im MQTT-Gateway V2 sind nur noch ein Hinweis, keine Warnung mehr.
+- **Healthcheck erkennt mehr:** Beschädigte Einstellungen sind ein Fehler. Eine Warnung gibt es, wenn einem eingeschalteten Anbieter die Zugangsangaben oder die Anmeldung fehlen und wenn einer von mehreren Anbietern nicht mehr antwortet.
+- Fehlt in der `general.json` die Angabe, ob das MQTT-Gateway von selbst startet (LoxBerry 3.0), gilt es jetzt wie bei LoxBerry selbst als eingeschaltet. Bisher meldete das Plugin dort zu Unrecht, das Gateway sei aus.
+- Lässt sich der Dienst nicht starten, meldet der Healthcheck das als Fehler und nicht als „angehalten“.
+- Fehlende oder beschädigte Zugangsdaten holt die Seite des Plugins beim Öffnen aus der Zweitschrift zurück.
+- Geänderte Zugangsdaten stehen sofort auch in der Zweitschrift, nicht erst nach dem nächsten Update.
+- Eine Client-ID für Home Connect ohne Client Secret bleibt beim Update erhalten.
+- Ein bewusst angehaltener Dienst ist im Reiter *Test* grau statt rot.
+- Bricht die Installation der Python-Umgebung beim Update ab und gelingt sie im zweiten Anlauf, bleiben Einstellungen und Anmeldungen erhalten. Bisher legte der zweite Anlauf sie beiseite.
+- Lässt sich eine Anmeldung nur gerade nicht erneuern, etwa ohne Internetverbindung, sagt das Plugin genau das. Zum neuen Anmelden fordert es erst auf, wenn der Anbieter die Erneuerung ablehnt. Bei angehaltenem Dienst gilt eine abgelaufene Anmeldung nicht mehr als gescheitert; der nächste Start erneuert sie.
+- Während einer Aktualisierung fassen „Starten“ und „Neu starten“ den Dienst nicht an und sagen es. Die Installation startet ihn am Ende selbst, wenn er vorher lief; „Anhalten“ wirkt weiterhin und gilt auch danach.
+- Wird eine abgebrochene Aktualisierung wiederholt, etwa nach einem Stromausfall, kommen Einstellungen und Daten auf den Stand davor zurück.
+- Springt die Uhr des LoxBerry während einer Aktualisierung zurück, ruht der Hintergrundlauf trotzdem bis zu ihrem Ende. Bisher konnte er mitten in der Aktualisierung anlaufen.
 
 ## Neu in 0.9.66
 

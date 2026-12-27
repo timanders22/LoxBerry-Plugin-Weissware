@@ -408,7 +408,7 @@ function ww_pruefungen($offen = false)
         $fassung !== '' ? 'requests ' . ww_e($fassung) : ww_t('TEST.A_LIB_FEHLT'));
 
     $pid = ww_dienst_pid();
-    $zeilen[] = ww_pruefzeile($pid > 0 ? 1 : 0, ww_t('TEST.F_DIENST'),
+    $zeilen[] = ww_pruefzeile($pid > 0 ? 1 : (ww_dienst_soll() ? 0 : -1), ww_t('TEST.F_DIENST'),
         $pid > 0 ? ww_t('TEST.A_DIENST_LAEUFT') . ' ' . $pid
                  : (ww_dienst_soll() ? ww_t('TEST.A_DIENST_SOLL_TOT') : ww_t('TEST.A_DIENST_GESTOPPT')));
 
@@ -453,7 +453,7 @@ function ww_pruefungen($offen = false)
             $fehl = $an ? ww_erneuerung_scheitert($schluessel) : 0;
             $zeilen[] = ww_pruefzeile(($an && !$fehl) ? 1 : 0,
                 sprintf(ww_t('TEST.F_ANGEMELDET'), $titel),
-                $fehl ? ww_t('EINST.ERNEUERUNG_SCHEITERT')
+                $fehl ? ww_t($fehl === 2 ? 'EINST.ERNEUERUNG_RUHT' : 'EINST.ERNEUERUNG_SCHEITERT')
                     : ($an ? ww_t('TEST.A_ANGEMELDET') : ww_t('TEST.A_NICHT_ANGEMELDET')));
         } else {
             $zeilen[] = ww_pruefzeile(-1, sprintf(ww_t('TEST.F_ANGEMELDET'), $titel),

@@ -115,6 +115,9 @@ fi
 # Installer, der preinstall.sh nicht kennt, und schweigt sonst.
 WW_MARKE=0
 [ -f "$MARKE" ] && WW_MARKE=1
+# Scheitert der erste Lauf (Python, venv, pip), ist die Marke fort; der zweite aus postupgrade.sh ist trotzdem eine Aktualisierung.
+WW_UPDATE="$PDATA/.postinstall_update"
+[ "$(cat "$WW_UPDATE" 2>/dev/null)" = "$KENNUNG" ] && WW_MARKE=1
 if [ "$WW_MARKE" != "1" ]; then
     WW_BEISEITE=""
     for ww_bk in "$BASE/config/plugins/$PFOLDER.backup.weissware.json" \
@@ -148,6 +151,7 @@ mkdir -p "$PDATA" "$PLOG" "$PCONFIG" "$PDATA/befehle" "$PDATA/antworten" || {
     exit 1
 }
 chmod 755 "$PDATA" "$PLOG" "$PCONFIG" 2>/dev/null
+[ "$WW_MARKE" = 1 ] && printf '%s' "$KENNUNG" 2>/dev/null > "$WW_UPDATE"
 
 # ---------- Konfiguration ----------
 [ -f "$PCONFIG/weissware.json" ] || echo '{}' > "$PCONFIG/weissware.json"
@@ -196,7 +200,9 @@ for f in weissware.json zugang.json; do
     # nicht. Der verdraengte Stand wird nicht weggeworfen: er liegt als
     # <datei>.kaputt daneben (0600 - es koennen Zugangsdaten darin stehen),
     # wie in ww_selbstheilung().
-    if ww_hat_wert "$BK" $SCHLUESSEL && ! ww_hat_wert "$CF" $SCHLUESSEL; then
+    # Home Connect kommt ohne Client Secret aus: Auch eine Sicherung nur mit Client-ID wird zurueckgeholt.
+    [ "$f" = zugang.json ] && BKS="$SCHLUESSEL hc_client_id miele_client_id" || BKS=$SCHLUESSEL
+    if ww_hat_wert "$BK" $BKS && ! ww_hat_wert "$CF" $SCHLUESSEL; then
         if [ -s "$CF" ] && [ "$(tr -d ' \t\n\r' < "$CF" 2>/dev/null)" != "{}" ]; then
             cp -p "$CF" "$CF.kaputt" 2>/dev/null && chmod 600 "$CF.kaputt" 2>/dev/null
             echo "<INFO> Der bisherige Inhalt von $f liegt als $f.kaputt daneben."
@@ -205,6 +211,11 @@ for f in weissware.json zugang.json; do
     fi
 done
 chmod 600 "$PCONFIG/zugang.json"
+# Eine Zweitschrift aus lauter leeren Werten hielte der Healthcheck fuer verlorene Zugangsdaten.
+ZWZ="$BASE/config/plugins/$PFOLDER.backup.zugang.json"
+if [ -f "$ZWZ" ] && tr -d ' \t\r\n' < "$ZWZ" | grep -Eq '^\{("[a-z_]+":"",?)+\}$'; then
+    rm -f "$ZWZ"
+fi
 # weissware.json traegt das Aktionstoken, mit dem der Endpunkt schaltende
 # Befehle annimmt. Bis 0.9.17 bekam nur zugang.json 0600 - wer auf dem
 # LoxBerry lesen durfte, konnte damit Geraete schalten.
@@ -427,7 +438,9 @@ LIEF="$BASE/config/plugins/$PFOLDER.backup.lief"
 # bin/dienst.sh stop beendet seit dieser Fassung auch Dienste ohne PID-Datei,
 # argumentweise (waisen_beenden).
 if [ -f "$MARKE" ] && [ -x "$PBIN/dienst.sh" ]; then
+    GESCHEITERT=$(cat "$PDATA/start_gescheitert" 2>/dev/null)
     WW_HALT=$("$PBIN/dienst.sh" stop 2>&1)
+    [ -z "$GESCHEITERT" ] || echo "$GESCHEITERT" > "$PDATA/start_gescheitert"
     case "$WW_HALT" in
         angehalten*) echo "<INFO> Waehrend des Upgrades lief ein Dienst: $WW_HALT" ;;
     esac
@@ -456,7 +469,7 @@ fi
 # hc_client_secret, miele_client_secret, st_token), nicht nach der
 # Upgrade-Marke. Traegt die Datei keines davon, erscheint die Anleitung.
 # Gemessen am 24.09.2026: Pruefung-Weissware-0.9.31/postinstall_hinweis.md.
-if ww_hat_wert "$PCONFIG/zugang.json" hc_client_secret miele_client_secret st_token; then
+if ww_hat_wert "$PCONFIG/zugang.json" hc_client_id hc_client_secret miele_client_id miele_client_secret st_token; then
     echo "<OK> Aktualisierung abgeschlossen, Einstellungen uebernommen (Zugangsdaten vorhanden)."
     if [ "$DIENST_LIEF" = 0 ]; then
         echo "<INFO> Der Dienst lief vor dem Upgrade nicht und wurde nicht gestartet"
@@ -473,4 +486,5 @@ else
 fi
 # Einbau-Merker (I5) erst am Ende eines gelungenen Laufs.
 printf '%s' "$KENNUNG" > "$EINBAU" 2>/dev/null || true
+rm -f "$WW_UPDATE"
 exit 0

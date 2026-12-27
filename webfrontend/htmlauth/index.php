@@ -50,6 +50,8 @@ if ($ww_p['home'] !== '' && is_file($ww_p['home'] . '/libs/phplib/loxberry_syste
     require_once $ww_p['home'] . '/libs/phplib/loxberry_web.php';
 }
 
+ww_zugang_heilen();
+
 /* Aktiver Reiter. Wer einen Reiter hinzufuegt, muss diese Positivliste
  * mitziehen - sonst springt die Seite nach jedem Absenden zurueck auf
  * Einstellungen, obwohl der Reiter sichtbar und anklickbar ist. */
@@ -1363,7 +1365,7 @@ if (!empty($ww_zustand['fehler'])) { ?>
  * laeuft_ab) hat deshalb Vorrang; die alte Marke wird nur noch genannt. */
 if ($ww_hc_an) { ?>
 <?php if ($ww_ang['homeconnect']) { ?>
-<p><?php if ($ww_ang_fehl['homeconnect']) { ?><span class="sm-aus"><?= ww_e(ww_t('EINST.ERNEUERUNG_SCHEITERT')) ?></span><?php } else { ?><span class="sm-an"><?= ww_e(ww_t('EINST.ANGEMELDET')) ?></span><?php } ?>&#32;
+<p><?php if ($ww_ang_fehl['homeconnect']) { ?><span class="sm-aus"><?= ww_e(ww_t($ww_ang_fehl['homeconnect'] === 2 ? 'EINST.ERNEUERUNG_RUHT' : 'EINST.ERNEUERUNG_SCHEITERT')) ?></span><?php } else { ?><span class="sm-an"><?= ww_e(ww_t('EINST.ANGEMELDET')) ?></span><?php } ?>&#32;
 &middot; <?= ww_e(ww_t('EINST.HC_ERSETZT')) ?></p>
 <?php } ?>
 <?= ww_t('EINST.HC_SCHRITT2') ?>
@@ -1397,7 +1399,7 @@ if ($ww_hc_fertig !== '' && preg_match('#^https?://#', $ww_hc_fertig)) { ?>
 <span class="sm-an"><?= ww_e(ww_t('EINST.ANGEMELDET')) ?></span>
 <?php } else { ?>
 <?php if ($ww_ang['homeconnect']) { ?>
-<p><span class="sm-aus"><?= ww_e(ww_t('EINST.ERNEUERUNG_SCHEITERT')) ?></span></p>
+<p><span class="sm-aus"><?= ww_e(ww_t($ww_ang_fehl['homeconnect'] === 2 ? 'EINST.ERNEUERUNG_RUHT' : 'EINST.ERNEUERUNG_SCHEITERT')) ?></span></p>
 <?php } ?>
 <?= ww_t('EINST.HC_SCHRITT1') ?>
 <?php } ?>
@@ -1432,7 +1434,7 @@ if ($ww_ang['miele'] && !$ww_ang_fehl['miele']) { ?>
          (Miele hat keine laufende Anmeldung, die verschluckt werden koennte:
          Adresse und Codefeld stehen unten in jedem Fall.) */ ?>
 <?php if ($ww_ang['miele']) { ?>
-<p><span class="sm-aus"><?= ww_e(ww_t('EINST.ERNEUERUNG_SCHEITERT')) ?></span></p>
+<p><span class="sm-aus"><?= ww_e(ww_t($ww_ang_fehl['miele'] === 2 ? 'EINST.ERNEUERUNG_RUHT' : 'EINST.ERNEUERUNG_SCHEITERT')) ?></span></p>
 <?php } ?>
 <?= ww_t('EINST.MIELE_SCHRITTE') ?>
 <?php } ?>
