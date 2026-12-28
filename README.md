@@ -10,12 +10,20 @@ Miele-Geschirrspüler danach genauso aus wie eine Bosch-Waschmaschine.
 | **Miele** | Miele@home (3rd Party API) | OAuth2 Authorization Code, Code von Hand |
 | **SmartThings** | Samsung | Personal Access Token — **siehe Vorbehalt** |
 
-> **Fassung 0.9.67 — ungeprüft.** Das Plugin wurde ohne Entwicklerkonten und
+> **Fassung 0.9.68 — ungeprüft.** Das Plugin wurde ohne Entwicklerkonten und
 > ohne Geräte gebaut. Endpunkte und Datenformen stammen aus den
 > Entwicklerdokumentationen, nicht aus einer Messung. Geprüft ist alles übrige:
 > Oberfläche, Endpunkt, Absicherung, Warteschlange, Sprachdateien und die
 > Zuordnung selbst — letztere gegen nachgebaute Antworten in der dokumentierten
 > Form. Schreibende Befehle sind ab Werk gesperrt.
+
+## Neu in 0.9.68
+
+- **Keine Ansage über längst Vergangenes:** Waren Ansage und Meldung ausgeschaltet oder war der LoxBerry länger als 15 Minuten aus, meldet das Plugin beim nächsten Lauf nicht, was in der Zwischenzeit fertig geworden ist; es merkt sich nur den Stand der Geräte. Bisher konnte es beim Wiedereinschalten „ist fertig“ oder „die Fernstart-Freigabe ist erloschen“ melden, obwohl das Tage zurücklag. Dasselbe gilt für ein Gerät, von dem länger als sechs Stunden nichts Neues kam, weil der Dienst angehalten war, der Anbieter nicht antwortete oder das Gerät ausgeschaltet war. Nach einem kurzen Neustart wird ein inzwischen fertiges Gerät weiterhin gemeldet. Auch eine Störung, die nach der Pause noch besteht und noch nicht gemeldet war, wird jetzt gemeldet; bisher blieb sie aus.
+- **Ansagen und SignalBot:** Steht dieselbe Meldung mehrfach in der Warteliste, geht sie nur einmal hinaus. Was während einer laufenden Ansage dazukommt, geht gleich danach hinaus und bleibt nicht liegen. Tritt dieselbe Störung nach einer Entwarnung bald wieder ein und hält an, kommt die zweite Meldung, sobald die eingestellte Sperre („Dieselbe Meldung frühestens wieder nach“) vorbei ist; bisher blieb sie aus. Wird eine Meldung eingeschaltet, während die Störung schon besteht, kommt sie nach der üblichen Wartezeit einmal; bisher blieb sie aus. Wer die Ansage ausschaltet, während eine Meldung noch auf das Ende der Sperre wartet, bekommt sie über SignalBot, sofern das eingeschaltet ist. Ist der MQTT-Broker gerade nicht erreichbar, geht die Meldung an SignalBot hinaus, sobald er wieder da ist; bisher ging sie verloren.
+- **Behoben – keine Ansagen und Meldungen mehr bei gesperrtem Datenordner:** Durfte das Plugin nicht mehr in seinen Datenordner schreiben, blieb nach einer Viertelstunde jede neue Ansage und Meldung aus, auch „ist fertig“. Jetzt kommt jede einmal.
+- **Behoben – Störung eines neuen oder zurückgekehrten Geräts verschwiegen:** Kam ein Gerät mit einer Störung neu in die Liste, fehlte es kurz in der Liste des Anbieters oder war sein Zustand zuerst unbekannt, blieb die Störung ohne Meldung. Jetzt kommt sie einmal.
+- **Volle oder gesperrte Speicherkarte:** Ließ sich der Datenordner nicht beschreiben, blieb eine neue Störung eines Geräts unbemerkt, der Healthcheck meldete einen stehenden Dienst, und der Dienst wurde alle paar Minuten neu gestartet. Jetzt kommt die Meldung einmal, der Dienst läuft weiter, und der Healthcheck nennt den Datenordner als Grund.
 
 ## Neu in 0.9.67
 

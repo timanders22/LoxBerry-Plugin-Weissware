@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import json
 import uhrabgleich  # gemeinsames Uhrmodul (Frage 95), Abschrift bin/uhrabgleich.py
+from meld_merker import merker_lesen, merker_ort, merker_schreiben  # Abschrift bin/meld_merker.py
 import logging
 import os
 import re
@@ -491,6 +492,24 @@ def json_schreiben(pfad: Path, daten, rechte: int | None = None) -> bool:
         except OSError:
             pass
         return False
+
+
+def stand_lesen(pfad: Path) -> dict:
+    """Abbild, Zustand oder Automatik; der Ersatz aus meld_merker.py, solange er gefuehrt wird."""
+    try:
+        d = json.loads(merker_lesen(pfad))
+        return d if isinstance(d, dict) else {}
+    except ValueError:
+        return {}
+
+
+def stand_schreiben(pfad: Path, daten, rechte: int = 0o644) -> bool:
+    """False, wenn sich der Datenordner nicht beschreiben laesst - dann steht der Stand im Ersatz."""
+    if merker_schreiben(pfad, json.dumps(daten, ensure_ascii=False, indent=1, default=str), rechte) == "daten":
+        return True
+    melde_gebremst("stand_" + pfad.name, "Datei %s laesst sich nicht schreiben - gefuehrt wird so lange %s. "
+                   "Speicherkarte und Rechte pruefen." % (pfad, merker_ort(pfad)))
+    return False
 
 
 def ganz(wert, ersatz: int) -> int:
@@ -1135,7 +1154,7 @@ def mqtt_leer_themen() -> list:
         n = ganz(v, 0)
         if n > 0:
             nummern.add(n)
-    for k in (json_lesen(DATEI_LOXONE).get("geraete") or {}):
+    for k in (stand_lesen(DATEI_LOXONE).get("geraete") or {}):
         n = ganz(k, 0)
         if n > 0:
             nummern.add(n)
@@ -1391,7 +1410,7 @@ def trockenlauf(aktion: str, geraet: str, programm: str = "") -> int:
     cfg = config()
     z = zugang()
     marken = token_lesen()
-    lox = json_lesen(DATEI_LOXONE)
+    lox = stand_lesen(DATEI_LOXONE)
     geraete = []
     for nr, g in sorted((lox.get("geraete") or {}).items(), key=lambda kv: ganz(kv[0], 0)):
         g = dict(g)
@@ -2661,9 +2680,9 @@ def abbild_schreiben(stand: dict, cfg: dict, ok: int, fehler: str, ausfaelle: di
     }
     if stand.get("ts"):
         lox["ts"] = int(stand["ts"])
-    json_schreiben(DATEI_LOXONE, lox)
-    json_schreiben(DATEI_CACHE, {"ts": int(time.time()), "ok": ok, "fehler": fehler,
-                                 "ausfaelle": ausfaelle, "geraete": geraete})
+    if stand_schreiben(DATEI_LOXONE, lox):
+        json_schreiben(DATEI_CACHE, {"ts": int(time.time()), "ok": ok, "fehler": fehler,
+                                     "ausfaelle": ausfaelle, "geraete": geraete})
 
     praefix = str(cfg.get("mqtt_topic") or "weissware").strip("/") or "weissware"
     praefix_haus_melden(praefix)   # 0.9.62: im gemeinsamen Bereich? melden, nicht anhalten
@@ -2972,10 +2991,10 @@ def laeufe_fortschreiben(vorher: dict, jetzt: dict) -> None:
 
 
 def zustand_schreiben(**felder) -> None:
-    z = json_lesen(DATEI_ZUSTAND)
+    z = stand_lesen(DATEI_ZUSTAND)
     z.update(felder)
     z["ts"] = int(time.time())
-    json_schreiben(DATEI_ZUSTAND, z)
+    stand_schreiben(DATEI_ZUSTAND, z)
 
 
 # ===========================================================================
@@ -3443,9 +3462,7 @@ def auto_lauf(sitzung, cfg: dict, z: dict, marken: dict, geraete: dict) -> bool:
     _G44["auto_zeit"] = time.time()
     jetzt = time.time()
     nummern = auto_geraete(cfg)
-    daten = json_lesen(DATEI_AUTO)
-    if not isinstance(daten, dict):
-        daten = {}
+    daten = stand_lesen(DATEI_AUTO)
     stand = leser.abbild()[0] if leser is not None else {}
     art = auto_quelle(cfg)
     quelle = {"art": art, "frisch": haus_frisch(stand, art, jetzt),
@@ -3478,7 +3495,7 @@ def auto_lauf(sitzung, cfg: dict, z: dict, marken: dict, geraete: dict) -> bool:
             geaendert = True
         aus[str(nr)] = (1 if grund in AUTO_WARTEND else 0, int(grund))
     if geaendert:
-        json_schreiben(DATEI_AUTO, daten, 0o600)
+        stand_schreiben(DATEI_AUTO, daten, 0o600)
     _G44["auto"] = aus
     return gestartet
 
@@ -3555,7 +3572,7 @@ def stand_laden() -> dict:
     {"ts": 0, "geraete": {}}; ein Neustart ohne Netz ueberschrieb die zuletzt
     gemessenen Werte, ALTER sprang auf -1 und das retained ts auf 0
     (weissware_agenten/code Befund 6, mqtt Befund 5)."""
-    lox = json_lesen(DATEI_LOXONE)
+    lox = stand_lesen(DATEI_LOXONE)
     g = lox.get("geraete")
     ts = ganz(lox.get("ts"), 0)
     if isinstance(g, dict) and ts > 0:
@@ -4070,7 +4087,7 @@ def selbsttest() -> int:
         zeilen.append("[FEHL] Das MQTT-Gateway ist nicht auf Autostart gestellt "
                       "(System -> MQTT Gateway). Ohne das kommt am Miniserver nichts an.")
 
-    lox = json_lesen(DATEI_LOXONE)
+    lox = stand_lesen(DATEI_LOXONE)
     if lox:
         alter = int(time.time()) - ganz(lox.get("ts"), 0)
         zeilen.append(f"[INFO] Letzter erfolgreicher Abruf vor {alter} s, "

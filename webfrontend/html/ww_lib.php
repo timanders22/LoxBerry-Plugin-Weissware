@@ -335,14 +335,13 @@ function ww_log_wenn_neu($schluessel, $text, $sekunden = 3600)
 {
     $p = ww_paths();
     $merker = $p['datadir'] . '/.meldung_' . preg_replace('/[^a-z0-9_]/', '', $schluessel);
-    $letzte = is_file($merker) ? (int) @file_get_contents($merker) : 0;
-    if (time() - $letzte < $sekunden) {
+    if (time() - (int) meld_merker_lesen($merker) < $sekunden) {
         return false;
     }
     if (!is_dir($p['datadir']) && !@mkdir($p['datadir'], 0775, true) && !is_dir($p['datadir'])) {
         return false;
     }
-    @file_put_contents($merker, (string) time());
+    meld_merker_schreiben($merker, (string) time());
     ww_log($text);
     return true;
 }
@@ -936,7 +935,7 @@ function ww_endpunkt_pruefen($frisch = false)
     $speicher = $p['datadir'] . '/endpunkt_pruefung.json';
     if (!$frisch) {
         $alt = ww_json_lesen($speicher);
-        if (isset($alt['ts']) && (time() - (int) $alt['ts']) < WW_ENDPUNKT_SPEICHER_S) {
+        if (isset($alt['ts']) && abs(time() - (int) $alt['ts']) < WW_ENDPUNKT_SPEICHER_S) {
             $alt['alter'] = time() - (int) $alt['ts'];
             return $alt;
         }
@@ -1150,14 +1149,21 @@ function ww_config_vervollstaendigen()
 
 /* ---------------- Zwischenspeicher lesen ---------------- */
 
+/** Wo der Dienst seinen Stand gerade fuehrt: im Datenordner oder im Ersatz (bin/meld_merker.py). */
+function ww_stand_ort($name)
+{
+    $f = ww_paths()['datadir'] . '/' . $name;
+    return is_file(meld_merker_ersatz($f)) ? meld_merker_ersatz($f) : $f;
+}
+
 function ww_loxone()
 {
-    return ww_json_lesen(ww_paths()['datadir'] . '/loxone.json');
+    return ww_json_lesen(ww_stand_ort('loxone.json'));
 }
 
 function ww_zustand()
 {
-    return ww_json_lesen(ww_paths()['datadir'] . '/zustand.json');
+    return ww_json_lesen(ww_stand_ort('zustand.json'));
 }
 
 /** Geraete aus dem Abbild, 1-basiert. */
@@ -1211,7 +1217,7 @@ function ww_alter()
 
 function ww_dienst_pid()
 {
-    $f = ww_paths()['datadir'] . '/dienst.pid';
+    $f = ww_stand_ort('dienst.pid');
     if (!is_file($f)) {
         return 0;
     }
@@ -2361,7 +2367,7 @@ function ww_sperre($name = 'ansage')
 {
     $p = ww_paths();
     if (!is_dir($p['datadir'])) { @mkdir($p['datadir'], 0775, true); }
-    $f = $p['datadir'] . '/' . preg_replace('/[^a-z0-9_]/', '', $name) . '.lock';
+    $f = meld_ort($p['datadir'] . '/' . preg_replace('/[^a-z0-9_]/', '', $name) . '.lock');
     $fh = @fopen($f, 'c');
     if ($fh === false) {
         ww_ansage_log('WARNUNG: Sperrdatei ' . $f . ' laesst sich nicht oeffnen - '
@@ -2517,19 +2523,12 @@ function ww_ansage_warte($fn)
 {
     $d = ww_paths()['datadir'];
     if (!is_dir($d)) { @mkdir($d, 0775, true); }
-    $f = $d . '/ansage_warte.json';
-    $h = @fopen($f, 'c+');
-    if ($h === false) { return null; }
-    if (!flock($h, LOCK_EX)) { fclose($h); return null; }
+    $h = meld_auf($d . '/ansage_warte.json');
+    if ($h === null) { return null; }
     $alt = json_decode((string) stream_get_contents($h), true);
     list($neu, $erg) = call_user_func($fn, is_array($alt) ? $alt : array());
-    rewind($h);
-    ftruncate($h, 0);
-    fwrite($h, (string) json_encode($neu));
-    fflush($h);
-    flock($h, LOCK_UN);
+    meld_fuellen($h, $neu);
     fclose($h);
-    @chmod($f, 0600);
     return $erg;
 }
 
@@ -2625,11 +2624,11 @@ function ww_ansage_direkt($text, array $e = array(), $tts = null)
  * Der Sender: eigene Sperre, nimmt die Warteliste und spricht nach den Regeln. "aus" und "kein Ziel eingerichtet" hinterlassen keine Zeile;
  * ein gescheitertes Ziel genau eine je Aenderung (ab Werk EIN darf kein Protokoll vollaufen). Text und Token stehen nie im Protokoll.
  */
-function ww_ansage_senden($jetzt = null)
+function ww_ansage_senden($jetzt = null, $noch = 20)
 {
     $d = ww_paths()['datadir'];
     if (!is_dir($d)) { @mkdir($d, 0775, true); }
-    $fh = @fopen($d . '/ansage_senden.lock', 'c');
+    $fh = @fopen(meld_ort($d . '/ansage_senden.lock'), 'c');
     if ($fh === false || !flock($fh, LOCK_EX | LOCK_NB)) { return 'laeuft'; }
     $erg = 'nichts';
     $l = ww_ansage_warte(function ($alt) { return array(array(), $alt); });
@@ -2638,6 +2637,7 @@ function ww_ansage_senden($jetzt = null)
     foreach (is_array($l) ? $l : array() as $e) {
         if (is_array($e) && isset($e['zeit']) && $jetzt - (int) $e['zeit'] <= WW_ANSAGE_HOECHSTALTER) { $frisch[] = $e; }
     }
+    $frisch = meld_ueberholt($frisch);
     if ($frisch) {
         $conf = ww_config();
         ww_ansage_token_pflegen($conf);
@@ -2651,12 +2651,14 @@ function ww_ansage_senden($jetzt = null)
             $lage = $a['r']['stand'] === 1 ? 'gesprochen' : ansage_kurz($a['r']);
             if ($a['r']['stand'] === 1 || (string) @file_get_contents($merk) !== $lage) { ww_ansage_log('Ansage: ' . ansage_regel_kurz($a)); }
             @file_put_contents($merk, $lage);
-        } elseif ($a['regel'] !== 'AUS' && $a['regel'] !== 'KEIN_ZIEL') {
+        } elseif (!in_array($a['regel'], array('AUS', 'KEIN_ZIEL', 'KEIN_TEXT'), true)) {     // KEIN_TEXT: alles war nur fuer SignalBot
             ww_ansage_log('Ansage entfaellt: ' . ansage_regel_kurz($a));
         }
     }
     flock($fh, LOCK_UN);
     fclose($fh);
+    // was waehrend des Sendens dazukam, traf auf die Sperre
+    if ($noch > 0 && ww_ansage_warte(function ($alt) { return array($alt, count($alt)); })) { ww_ansage_senden($jetzt, $noch - 1); }
     return $erg;
 }
 
@@ -2755,10 +2757,15 @@ function ww_say_ergebnis($text)
  *
  * Der letzte gesehene fertig-Stand je Geraet liegt in einer Merkdatei -
  * gesprochen wird nur beim Uebergang auf 1, nie bei jedem Cron-Lauf.
- * Ein unbekannter Vorzustand (Erstlauf, Neustart) loest bewusst KEINE
- * Ansage aus: wer nachts hochfaehrt, soll nicht verkuenden, dass die
- * Waschmaschine von gestern fertig ist.
+ * Ein unbekannter Vorzustand loest bewusst KEINE Ansage aus: wer nachts
+ * hochfaehrt, soll nicht verkuenden, dass die Waschmaschine von gestern
+ * fertig ist. Unbekannt ist er beim ersten Lauf, nach einer Pause von
+ * mehr als WW_ANSAGE_LUECKE_S (LoxBerry aus, Ansage und Meldung aus) und
+ * wenn das Geraet laenger als WW_ANSAGE_ALT_S nichts geliefert hat (Dienst
+ * oder Anbieter still, Geraet ausgeschaltet).
  */
+if (!defined('WW_ANSAGE_LUECKE_S')) { define('WW_ANSAGE_LUECKE_S', 900); }
+if (!defined('WW_ANSAGE_ALT_S')) { define('WW_ANSAGE_ALT_S', 21600); }
 
 /** Ansagetext zu einem Ereignis. */
 function ww_ansage_text_zu($ereignis, $name)
@@ -2778,16 +2785,24 @@ function ww_ansage_text_zu($ereignis, $name)
 function ww_ansage_check()
 {
     $cfg = ww_config();
+    $merk = ww_paths()['datadir'] . '/ansage_stand.json';
     if (empty($cfg['ansage_ein']) && !ww_meld_aktiv($cfg)) {     // 0.9.62: auch fuer die Meldung an SignalBot
+        if (meld_merker_lesen($merk) !== '{"aus":1}') { meld_merker_schreiben($merk, '{"aus":1}'); }
         return;
     }
-    /* 0.9.47: Nachtruhe, Sperre und Schalter stehen im Stamm. Der Stand wird fortgeschrieben, nachgeholt wird nicht; gesprochen wird in einem eigenen Vorgang. */
+    /* 0.9.47: Nachtruhe, Sperre und Schalter stehen im Stamm. Nachgeholt wird nur eine Stoerung, die in die Sperre fiel und anhaelt; gesprochen wird in einem eigenen Vorgang. */
     $ww_legen = array();
-    $merk = ww_paths()['datadir'] . '/ansage_stand.json';
-    $alt = ww_json_lesen($merk);
+    clearstatcache();
+    $erstlauf = abs(time() - (int) @filemtime(is_file(meld_merker_ersatz($merk)) ? meld_merker_ersatz($merk) : $merk)) > WW_ANSAGE_LUECKE_S;
+    $alt = json_decode(meld_merker_lesen($merk), true);
+    $bekannt = is_array($alt);     // nicht der erste Lauf: eine Stoerung, die schon besteht, gilt als neu
     $alt = is_array($alt) ? $alt : array();
+    if ($erstlauf) {     // nach einer Pause gilt nur noch, welche Stoerung schon gemeldet ist
+        $alt = array_filter($alt, function ($k) { return substr($k, -9) === '#stoerung'; }, ARRAY_FILTER_USE_KEY);
+    }
     $neu = array();
-    $erstlauf = !is_file($merk);
+    $frisch = max(WW_ANSAGE_LUECKE_S, 3 * (int) $cfg['takt_ruhe']);
+    $lox = ww_loxone();
 
     // Je Ereignis: Merkfeld, Haken, und woran der Uebergang haengt.
     $ereignisse = array(
@@ -2808,6 +2823,13 @@ function ww_ansage_check()
         $kennung = (isset($g['anbieter'], $g['id']) && (string) $g['id'] !== '')
             ? $g['anbieter'] . '|' . $g['id'] : (string) $nr;
         $kennung_alt = isset($g['anbieter'], $g['name']) ? $g['anbieter'] . '|' . $g['name'] : null;
+        $gesehen = (int) (isset($g['ts']) ? $g['ts'] : (isset($lox['ts']) ? $lox['ts'] : 0));
+        // Die alten Werte eines getrennten Geraets traegt der Dienst mit neuem Zeitstempel weiter.
+        if (isset($g['verbunden']) && in_array($g['verbunden'], array(0, '0', false), true)) {
+            $gesehen = isset($alt[$kennung . '#gesehen']) ? (int) $alt[$kennung . '#gesehen'] : 0;
+        }
+        $neu[$kennung . '#gesehen'] = $gesehen;
+        $alter = time() - $gesehen;
         foreach ($ereignisse as $ereignis => $wie) {
             list($haken, $feld, $ausloeser) = $wie;
             $wert = isset($g[$feld]) ? $g[$feld] : null;
@@ -2815,10 +2837,6 @@ function ww_ansage_check()
             $ist = ($wert === null || $wert === '') ? null
                  : (((int) $wert === (int) $ausloeser) ? 1 : 0);
             $schluessel = $kennung . '#' . $ereignis;
-            $neu[$schluessel] = $ist;
-            if ($erstlauf || !ww_meld_will($ereignis, $cfg)) {     // 0.9.62: Ansage (Hauptschalter und Haken) oder Meldung
-                continue;
-            }
             if (array_key_exists($schluessel, $alt)) {
                 $vorher = $alt[$schluessel];
             } elseif ($kennung_alt !== null && array_key_exists($kennung_alt . '#' . $ereignis, $alt)) {
@@ -2826,18 +2844,35 @@ function ww_ansage_check()
             } else {
                 $vorher = null;
             }
-            // Nur der echte Uebergang spricht. Ein unbekannter Vorzustand
-            // (Erstlauf, Neustart) loest bewusst nichts aus.
-            if ($ist === 1 && $vorher === 0) {
-                $ww_legen[] = array('schluessel' => $ereignis . '|' . $kennung, 'text' => ww_ansage_text_zu($ereignis, isset($g['name']) ? $g['name'] : ''));
+            if ($vorher === null && $bekannt && $ereignis === 'stoerung') { $vorher = 0; }
+            $will = ww_meld_will($ereignis, $cfg)     // 0.9.62: Ansage (Hauptschalter und Haken) oder Meldung
+                || ($ereignis === 'stoerung' && $vorher && !empty($cfg['ansage_ein']) && !empty($cfg['ansage_stoerung'])     // schon angesagt, gerade hoert niemand
+                    && ansage_gesprochen('stoerung|' . $kennung, $vorher, ww_tts($cfg), ww_ansage_k()));
+            // Ein Wert von vor der Pause ist kein Vorzustand.
+            $neu[$schluessel] = ($vorher === null && $alter > $frisch) || $alter > WW_ANSAGE_ALT_S ? null : $ist;
+            // Ausgeschaltet gilt eine Stoerung als nicht gemeldet; ein unbekannter oder alter Wert aendert ihren Stand nicht.
+            if ($ereignis === 'stoerung') {
+                $ist = !$will ? 0 : ($ist === 1 && $alter > $frisch ? null : $ist);
+                $neu[$schluessel] = $ist === null ? $vorher : ($ist === 1 ? ($vorher === 0 ? time() : max(1, (int) $vorher)) : 0);     // gestoert seit
+            }
+            // Nur der echte Uebergang spricht. Ein unbekannter Vorzustand loest bewusst nichts aus.
+            $stand = $ist !== 1 || !$will ? 0 : ($vorher === 0 ? 2 : 1);
+            // Aus einem unbekannten oder alten Wert folgt nichts; Vorgemerktes bleibt dann vorgemerkt.
+            $weg = $ereignis === 'stoerung' && ($stand === 2 || ($ist !== null && $alter <= $frisch))
+                 ? ww_meld_nachholen($ereignis . '|' . $kennung, $stand, time()) : '';
+            if ($stand === 2 || $weg !== '') {
+                $ww_legen[] = array('schluessel' => $ereignis . '|' . $kennung, 'text' => ww_ansage_text_zu($ereignis, isset($g['name']) ? $g['name'] : ''))
+                            + ($weg !== '' ? array('weg' => $weg) : array());
             }
         }
     }
+    // Ein Geraet, das der Anbieter gerade nicht auffuehrt, behaelt seinen Stoerungsstand.
+    $neu += array_filter($alt, function ($k) { return substr($k, -9) === '#stoerung'; }, ARRAY_FILTER_USE_KEY);
     // json_encode liefert bei ungueltigem UTF-8 false - dann lieber die alte
     // Merkdatei stehen lassen als eine leere schreiben (vgl. ww_config_speichern).
     $json = json_encode($neu, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($json !== false) {
-        @file_put_contents($merk, $json);
+        meld_merker_schreiben($merk, $json);
     }
     if ($ww_legen) {
         ww_ansage_token_pflegen($cfg);
@@ -3831,12 +3866,12 @@ function ww_gesund_lage()
     $soll = ww_dienst_soll() === 1;
     $laeuft = ww_dienst_pid() > 0;
     $kaputt = is_file($p['zugang']) && gesund_json($p['zugang']) === null;
-    $zu = (array) gesund_json($d . '/zustand.json');
-    $lox = (array) gesund_json($d . '/loxone.json');
+    $zu = (array) gesund_json(ww_stand_ort('zustand.json'));
+    $lox = (array) gesund_json(ww_stand_ort('loxone.json'));
     $geraete = isset($lox['geraete']) && is_array($lox['geraete']) ? $lox['geraete'] : array();
     $bekannt = $geraete || gesund_json($d . '/geraetenummern.json');
     $vor = function ($ts) { return is_numeric($ts) && (int) $ts > 0 ? max(0, time() - (int) $ts) : -1; };
-    $seit = $laeuft ? gesund_dateialter($d . '/dienst.pid') : -1;
+    $seit = $laeuft ? gesund_dateialter(ww_stand_ort('dienst.pid')) : -1;
     $zu_alter = $vor($zu['ts'] ?? 0);
     $frisch = $laeuft && $zu_alter >= 0 && ($seit < 0 || $zu_alter <= $seit);     // vom laufenden Dienst geschrieben
     $erfolg = $vor($lox['ts'] ?? 0);
@@ -3955,7 +3990,8 @@ function ww_ansage_anlass_sprache($a, $cfg = null)
 {
     if ($cfg === null) { $cfg = ww_config(); }
     $h = array('fertig' => 'ansage_ein', 'stoerung' => 'ansage_stoerung', 'fernstart' => 'ansage_fernstart');
-    return isset($h[$a]) && is_array($cfg) && !empty($cfg['ansage_ein']) && !empty($cfg[$h[$a]]);
+    return isset($h[$a]) && is_array($cfg) && !empty($cfg['ansage_ein']) && !empty($cfg[$h[$a]])
+        && ansage_hoerbar(ww_tts($cfg), ww_ansage_regeln($cfg), ww_ansage_k());
 }
 
 /** Der wirksame Block 'meldung' fuer den Betrieb (ungueltig gespeichert gilt als aus und wird im Formular genannt). */
@@ -3991,6 +4027,19 @@ function ww_meld_will($a, $cfg = null)
 function ww_meld_k()
 {
     return ww_ansage_k();
+}
+
+/** Fiel eine Stoerung in die Sperre und haelt sie an: die Wege, auf denen sie jetzt noch einmal zu legen ist (meld_nachholen()). */
+function ww_meld_nachholen($s, $stand, $jetzt)
+{
+    if (!function_exists('meld_nachholen')) { return ''; }
+    $d = ww_paths()['datadir'];
+    return meld_nachholen($s, $stand, $jetzt, $d, function () use ($d, $s) {
+        $c = ww_config(false);
+        $a = strtok($s, '|');
+        return array('block' => ww_meld_block($c), 'm' => ww_meld_block($c)['sperre_min'], 'a' => ww_ansage_regeln($c)['sperre_min'], 'ordner' => $d,
+            'ansage' => ww_ansage_anlass_sprache($a, $c));
+    });
 }
 
 /** Fuer die Ansage nur Eintraege, deren Ansage-Haken gesetzt ist; ein Eintrag ohne bekannten Anlass bleibt wie bisher. */

@@ -164,6 +164,8 @@ PDATA="$LBHOMEDIR/data/plugins/$PNAME"
 PLOG="$LBHOMEDIR/log/plugins/$PNAME"
 PCONFIG="$LBHOMEDIR/config/plugins/$PNAME"
 PID="$PDATA/dienst.pid"
+# Ersatz, wenn sich der Datenordner nicht beschreiben laesst; Name wie merker_ersatz() in meld_merker.py.
+PIDERSATZ="/tmp/meld_merker_$(printf '%s' "$PID" | md5sum | cut -c1-10)_dienst.pid"
 SOLL="$PDATA/soll_laufen"
 # Merker des gescheiterten Starts (Unixzeit) fuer Healthcheck und Reiter Test.
 GESCHEITERT="$PDATA/start_gescheitert"
@@ -200,15 +202,15 @@ SKRIPT="$WW_PBIN_ECHT/weissware.py"
 DIENSTUID=$(id -u loxberry 2>/dev/null || id -u)
 
 laeuft() {
-    [ -f "$PID" ] || return 1
-    P=$(cat "$PID" 2>/dev/null)
+    [ -f "$PID" ] || [ -f "$PIDERSATZ" ] || return 1
+    P=$(cat "$PIDERSATZ" 2>/dev/null || cat "$PID" 2>/dev/null)
     if [ -z "$P" ]; then rm -f "$PID"; return 1; fi
     if ! kill -0 "$P" 2>/dev/null; then
         # Der Prozess ist fort - die PID-Datei ist eine Leiche und wird
         # entfernt. Bis 0.9.0 blieb sie liegen; "status" meldete dann zwar
         # richtig, dass nichts laeuft, aber die Datei stand weiter herum und
         # jeder folgende Aufruf las sie erneut.
-        rm -f "$PID"
+        rm -f "$PID" "$PIDERSATZ" 2>/dev/null
         return 1
     fi
     # Nummernrecycling ausschliessen: der Prozess muss unser Skript sein.
@@ -225,8 +227,8 @@ laeuft() {
     # gemessen Pruefung-Weissware-0.9.30, Fall C2) - und das landet ueber
     # ww_dienst() in der Oberflaeche.
     ARGS=$(cat "/proc/$P/cmdline" 2>/dev/null | tr '\0' '\n')
-    if [ "$(echo "$ARGS" | sed -n '2p')" != "$SKRIPT" ]; then rm -f "$PID"; return 1; fi
-    echo "$ARGS" | sed -n '1p' | grep -qE '(^|/)python[0-9.]*$' || { rm -f "$PID"; return 1; }
+    if [ "$(echo "$ARGS" | sed -n '2p')" != "$SKRIPT" ]; then rm -f "$PID" "$PIDERSATZ" 2>/dev/null; return 1; fi
+    echo "$ARGS" | sed -n '1p' | grep -qE '(^|/)python[0-9.]*$' || { rm -f "$PID" "$PIDERSATZ" 2>/dev/null; return 1; }
     return 0
 }
 
@@ -332,7 +334,7 @@ start_gescheitert() {
 starten() {
     if laeuft; then
         rm -f "$GESCHEITERT" "$PDATA.upgrade_anfang/merker/"*
-        echo "laeuft bereits (PID $(cat "$PID"))"
+        echo "laeuft bereits (PID $P)"
         return 0
     fi
     # Diese Frage steht VOR dem mkdir und VOR dem touch auf soll_laufen
@@ -377,7 +379,7 @@ starten() {
         if laeuft; then
             rm -f "$GESCHEITERT" "$PDATA.upgrade_anfang/merker/"*
             exec 9>&-
-            echo "laeuft bereits (PID $(cat "$PID"))"
+            echo "laeuft bereits (PID $P)"
             return 0
         fi
     fi
@@ -399,17 +401,19 @@ starten() {
     # sie nur die Ausgabe EINES Laufes sammelt und nicht unbegrenzt waechst.
     : > "$STARTLOG"
     nohup "$PY" "$SKRIPT" >> "$STARTLOG" 2>&1 9>&- &
-    echo $! > "$PID"
+    P=$!
+    rm -f "$PIDERSATZ"
+    { echo "$P" > "$PID"; } 2>/dev/null || echo "$P" > "$PIDERSATZ"
     sleep 1
     if laeuft; then
         [ "$WW_SPERRE" = 1 ] && exec 9>&-
-        echo "gestartet (PID $(cat "$PID"))"
+        echo "gestartet (PID $P)"
         return 0
     fi
     start_gescheitert
     [ "$WW_SPERRE" = 1 ] && exec 9>&-
     echo "FEHLER: Start fehlgeschlagen - siehe $STARTLOG und $LOGDATEI"
-    rm -f "$PID"
+    rm -f "$PID" "$PIDERSATZ" 2>/dev/null
     return 1
 }
 
@@ -418,7 +422,6 @@ anhalten() {
     [ -n "${UPGD_LAEUFT:-}" ] || rm -f "$PDATA.upgrade_anfang/merker/"* "$PDATA.upgrade_daten/daten/soll_laufen" "$PCONFIG.backup.lief"
     ETWAS=0
     if laeuft; then
-        P=$(cat "$PID")
         kill "$P" 2>/dev/null
         for i in 1 2 3 4 5 6 7 8 9 10; do
             laeuft || break
@@ -430,7 +433,7 @@ anhalten() {
         fi
         ETWAS=1
     fi
-    rm -f "$PID"
+    rm -f "$PID" "$PIDERSATZ" 2>/dev/null
     # Und jeder eigene Dienst, der in KEINER PID-Datei steht (waisen_beenden
     # oben; Fall R5).
     WAISEN=$(waisen_beenden)
@@ -446,6 +449,16 @@ anhalten() {
     return 0
 }
 
+# Merker des Waechters ueber meld_merker.py: "merker NAME" liest, "merker NAME WERT" schreibt, ein leerer WERT loescht.
+merker() {
+    [ $# -lt 2 ] || [ -n "$2" ] || [ -n "$(ls "$PDATA/$1" /tmp/meld_merker_*_"$1" 2>/dev/null)" ] || return 0
+    python3 -B -c 'import sys
+sys.path.insert(0, sys.argv[1])
+import meld_merker as m
+print(m.merker_lesen(sys.argv[2])) if len(sys.argv) < 4 else m.merker_schreiben(*sys.argv[2:])' \
+        "$WW_PBIN_ECHT" "$PDATA/$1" "${@:2}" 2>/dev/null
+}
+
 case "$1" in
     start)   starten ;;
     stop)    anhalten ;;
@@ -457,7 +470,7 @@ case "$1" in
         anhalten; sleep 1; starten ;;
     status)
         if laeuft; then
-            echo "laeuft $(cat "$PID")"
+            echo "laeuft $P"
             exit 0
         fi
         echo "gestoppt"
@@ -486,7 +499,9 @@ case "$1" in
         #    abgeschrieben.
         #  * Eine Bremse. Hilft der Neustart nicht, darf der Waechter nicht im
         #    Minutentakt nachsetzen und das Protokoll fluten.
-        ABBILD="$PDATA/loxone.json"
+        ABBILD=$(python3 -B -c 'import sys
+sys.path.insert(0, sys.argv[1])
+print(__import__("meld_merker").merker_ort(sys.argv[2]))' "$WW_PBIN_ECHT" "$PDATA/loxone.json" 2>/dev/null)
         [ -f "$ABBILD" ] || exit 0
         JETZT=$(date +%s 2>/dev/null) || exit 0
         STAND=$(stat -c %Y "$ABBILD" 2>/dev/null) || exit 0
@@ -512,22 +527,15 @@ case "$1" in
         # Wer die Grenze nicht kennt, laesst den Dienst in Ruhe - und sagt es.
         case "$GRENZE" in
             ''|*[!0-9]*)
-                MERK="$PDATA/wache_keine_auskunft"
-                MELDEN=1
-                if [ -f "$MERK" ]; then
-                    L=$(cat "$MERK" 2>/dev/null)
-                    case "$L" in
-                        ''|*[!0-9]*) L=0 ;;
-                    esac
-                    [ $((JETZT - L)) -gt 3600 ] || MELDEN=0
-                fi
-                if [ "$MELDEN" -eq 1 ]; then
-                    echo "$JETZT" > "$MERK"
+                L=$(merker wache_keine_auskunft)
+                case "$L" in ''|*[!0-9]*) L=0 ;; esac
+                if [ $((JETZT - L)) -gt 3600 ]; then
+                    merker wache_keine_auskunft "$JETZT"
                     echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waechter: die Grenze laesst sich nicht ermitteln (php oder $LIB nicht verfuegbar, oder ww_wache_grenze() fehlt). Es wird NICHT neu gestartet - der Waechter ist bis auf Weiteres wirkungslos." >> "$LOGDATEI"
                 fi
                 exit 0 ;;
         esac
-        rm -f "$PDATA/wache_keine_auskunft" 2>/dev/null
+        merker wache_keine_auskunft ''
         # Die Untergrenze gilt weiterhin nach OBEN hin absichernd.
         [ "$GRENZE" -ge 180 ] || GRENZE=180
         ALTER=$((JETZT - STAND))
@@ -556,22 +564,15 @@ case "$1" in
         # Waechter, den man mit einer einzigen Zahl dauerhaft stilllegen kann,
         # ist keiner.
         if [ "$PAUSE" -gt "$JETZT" ] && [ $((PAUSE - JETZT)) -le 3900 ]; then
-            MERK="$PDATA/wache_pause_gemeldet"
-            MELDEN=1
-            if [ -f "$MERK" ]; then
-                L=$(cat "$MERK" 2>/dev/null)
-                case "$L" in
-                    ''|*[!0-9]*) L=0 ;;
-                esac
-                [ $((JETZT - L)) -gt 3600 ] || MELDEN=0
-            fi
-            if [ "$MELDEN" -eq 1 ]; then
-                echo "$JETZT" > "$MERK"
+            L=$(merker wache_pause_gemeldet)
+            case "$L" in ''|*[!0-9]*) L=0 ;; esac
+            if [ $((JETZT - L)) -gt 3600 ]; then
+                merker wache_pause_gemeldet "$JETZT"
                 echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waechter: das Abbild ist ${ALTER} s alt (Grenze ${GRENZE} s), der Dienst pausiert aber mit Absicht noch $((PAUSE - JETZT)) s - kein Neustart." >> "$LOGDATEI"
             fi
             exit 0
         fi
-        rm -f "$PDATA/wache_pause_gemeldet" 2>/dev/null
+        merker wache_pause_gemeldet ''
         # NEU in 0.9.54: nach dem Ende einer Pause gilt die Grenze ab dem
         # Ende der Pause, nicht ab dem letzten Abbild. Das Abbild entsteht
         # erst, wenn der Abruf nach der Pause fertig ist; der Dienst zaehlt
@@ -589,15 +590,10 @@ case "$1" in
             exit 0
         fi
         # Bremse: hoechstens ein Neustart je Grenzfenster.
-        BREMSE="$PDATA/wache_letzter_neustart"
-        if [ -f "$BREMSE" ]; then
-            LETZT=$(cat "$BREMSE" 2>/dev/null)
-            case "$LETZT" in
-                ''|*[!0-9]*) LETZT=0 ;;
-            esac
-            [ $((JETZT - LETZT)) -gt "$GRENZE" ] || exit 0
-        fi
-        echo "$JETZT" > "$BREMSE"
+        LETZT=$(merker wache_letzter_neustart)
+        case "$LETZT" in ''|*[!0-9]*) LETZT=0 ;; esac
+        [ $((JETZT - LETZT)) -gt "$GRENZE" ] || exit 0
+        merker wache_letzter_neustart "$JETZT"
         echo "[$(date '+%Y-%m-%d %H:%M:%S')] Waechter: der Dienst laeuft, hat aber seit ${ALTER} s kein Abbild geschrieben (Grenze ${GRENZE} s) - Neustart." >> "$LOGDATEI"
         anhalten >> "$STARTLOG" 2>&1
         starten >> "$STARTLOG" 2>&1
